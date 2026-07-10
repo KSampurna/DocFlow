@@ -1,5 +1,8 @@
 # Architecture (Phase 1)
 
+**New here? Start with [overview.md](overview.md)** — a plain-language narrative walkthrough
+of the whole system and the reasoning behind it. The docs below are the reference detail.
+
 Read in this order:
 
 1. [system-context.md](system-context.md) — actors, external systems, trust boundaries
