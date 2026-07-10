@@ -11,7 +11,7 @@ from __future__ import annotations
 import enum
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, Enum, Float, Integer, String, UniqueConstraint
+from sqlalchemy import JSON, DateTime, Enum, Float, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -25,6 +25,7 @@ class DocumentStatus(str, enum.Enum):
     RECEIVED = "received"
     CLASSIFIED = "classified"
     UNCLASSIFIED = "unclassified"
+    EXTRACTED = "extracted"
 
 
 class Channel(str, enum.Enum):
@@ -60,3 +61,31 @@ class Document(Base):
 
     def __repr__(self) -> str:  # pragma: no cover - debug aid
         return f"<Document {self.document_id} {self.doc_type or 'unclassified'} {self.status.value}>"
+
+
+class ExtractionRecord(Base):
+    """Structured fields extracted from a document (data-model.md §2).
+
+    ``fields`` holds the ``{name: {value, confidence, provenance}}`` map. The record is
+    tagged with the schema version it was produced under and is never rewritten to a
+    newer version (ADR-0007). ``stage_idempotency_key`` enforces at-most-once extraction
+    per (document, model, schema) so a retry returns the existing record (ADR-0009).
+    """
+
+    __tablename__ = "extraction_records"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    document_id: Mapped[str] = mapped_column(String(36), ForeignKey("documents.document_id"), index=True)
+    doc_type: Mapped[str] = mapped_column(String(64))
+    schema_version: Mapped[str] = mapped_column(String(64))
+    revision: Mapped[int] = mapped_column(Integer, default=1)
+
+    extractor_model_id: Mapped[str] = mapped_column(String(128))
+    extractor_prompt_version: Mapped[str] = mapped_column(String(64))
+    stage_idempotency_key: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+
+    fields: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+    def __repr__(self) -> str:  # pragma: no cover - debug aid
+        return f"<ExtractionRecord {self.document_id} {self.schema_version} rev{self.revision}>"

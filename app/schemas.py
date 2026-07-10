@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
-from app.models import Document
+from app.models import Document, ExtractionRecord
 
 
 class DocumentResponse(BaseModel):
@@ -41,9 +42,42 @@ class DocumentResponse(BaseModel):
         )
 
 
+class ExtractionResponse(BaseModel):
+    """An extraction record: the structured fields pulled from a document, each with
+    confidence and provenance, plus a convenience document-level confidence."""
+
+    document_id: str
+    doc_type: str
+    schema_version: str
+    revision: int
+    extractor: dict[str, str]
+    fields: dict[str, Any]
+    overall_confidence: float | None
+    created_at: datetime
+
+    @classmethod
+    def from_record(cls, rec: ExtractionRecord) -> "ExtractionResponse":
+        confidences = [
+            f["confidence"] for f in (rec.fields or {}).values() if isinstance(f, dict) and "confidence" in f
+        ]
+        overall = round(sum(confidences) / len(confidences), 4) if confidences else None
+        return cls(
+            document_id=rec.document_id,
+            doc_type=rec.doc_type,
+            schema_version=rec.schema_version,
+            revision=rec.revision,
+            extractor={"model_id": rec.extractor_model_id, "prompt_version": rec.extractor_prompt_version},
+            fields=rec.fields or {},
+            overall_confidence=overall,
+            created_at=rec.created_at,
+        )
+
+
 class UploadResponse(BaseModel):
     """Returned by the upload endpoint. ``duplicate`` is true when the same bytes were
-    already ingested for this tenant — the existing document is returned unchanged."""
+    already ingested for this tenant — the existing document is returned unchanged.
+    ``extraction`` is present once a classified document has been extracted."""
 
     document: DocumentResponse
     duplicate: bool = False
+    extraction: ExtractionResponse | None = None
