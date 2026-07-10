@@ -1,9 +1,36 @@
 # DocFlow
 DocFlow is a production-inspired AI-powered Intelligent Document Processing (IDP) platform that automates document ingestion, OCR, classification, information extraction, business-rule validation, human-in-the-loop review, and enterprise system integration using Python, LLMs, AWS, and modern MLOps practices.
 
+## Status
+
+- **Phase 1 — Architecture & design:** complete ([docs/architecture](docs/architecture/README.md), [ADRs](docs/adr/README.md))
+- **Phase 2 — Milestone 1 (Ingestion + Classification):** complete ([details](docs/milestones/M1-ingestion-classification.md))
+
+## Quickstart
+
+```bash
+python -m venv .venv && ./.venv/Scripts/pip install -e ".[dev]"
+./.venv/Scripts/python -m pytest                       # 18 tests, no services needed
+./.venv/Scripts/python -m uvicorn app.main:app --reload  # http://127.0.0.1:8000/docs
+```
+
+The app runs out of the box with SQLite, a local blob directory, and a deterministic
+stub classifier — no database, cloud, or API key required. `docker compose up` brings up
+Postgres + MinIO; set `DOCFLOW_CLASSIFIER_BACKEND=claude` with an API key to classify
+with Claude.
+
+## API (Milestone 1)
+
+| Method | Path | Purpose |
+|---|---|---|
+| `POST` | `/documents` | Upload a document → ingest, dedup, classify, store |
+| `GET` | `/documents/{id}` | Fetch document metadata |
+| `GET` | `/doc-types` | List supported document types |
+| `GET` | `/health` | Liveness |
+
 ## Documentation
 
-- [Architecture](docs/architecture/README.md) — system context, service breakdown, data model, sequence diagrams, tech stack, NFRs
+- [Architecture overview](docs/architecture/overview.md) — narrative walkthrough
+- [Architecture reference](docs/architecture/README.md) — system context, service breakdown, data model, sequence diagrams, tech stack, NFRs
 - [Architecture Decision Records](docs/adr/README.md)
-
-**Status:** Phase 1 (architecture & design) complete, pending review before Phase 2 implementation begins.
+- [Milestone 1 notes](docs/milestones/M1-ingestion-classification.md)
