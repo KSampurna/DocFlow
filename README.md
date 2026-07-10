@@ -31,5 +31,6 @@ with Claude.
 ## Documentation
 
 - [Architecture overview](docs/architecture/overview.md) — narrative walkthrough
-- [Architecture reference](docs/architecture/README.md) · [ADRs](docs/adr/README.md)
+- [Architecture reference](docs/architecture/README.md) — system context, service breakdown, data model, sequence diagrams, tech stack, NFRs
+- [Architecture Decision Records](docs/adr/README.md)
 - [Milestone 1 notes](docs/milestones/M1-ingestion-classification.md)
