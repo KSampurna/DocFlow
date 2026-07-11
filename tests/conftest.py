@@ -27,9 +27,13 @@ def settings(tmp_path) -> Settings:
 
 @pytest.fixture
 def db_session(settings: Settings) -> Iterator[Session]:
+    from app.erp import seed_erp
+
     db_module.init_engine(settings.database_url)
     db_module.create_all()
     session = db_module._SessionLocal()  # type: ignore[misc]
+    seed_erp(session)  # mock ERP has seeded vendors/POs/invoices for cross-reference
+    session.commit()
     try:
         yield session
         session.commit()

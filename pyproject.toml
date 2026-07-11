@@ -11,6 +11,7 @@ dependencies = [
     "pydantic-settings>=2.1",
     "python-multipart>=0.0.9",
     "anthropic>=0.39",
+    "pyyaml>=6.0",
 ]
 
 [project.optional-dependencies]
@@ -28,7 +29,7 @@ build-backend = "setuptools.build_meta"
 include = ["app*"]
 
 [tool.setuptools.package-data]
-app = ["doc_schemas/**/*.json"]
+app = ["doc_schemas/**/*.json", "rules/**/*.yaml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -1,0 +1,14 @@
+# Confidence thresholds that gate straight-through processing (ADR-0011).
+# A required field whose extraction confidence is below the cutoff routes the document
+# to human review instead of passing automatically.
+version: thresholds.v1
+default_min_field_confidence: 0.75
+doc_types:
+  invoice:
+    min_field_confidence: 0.75
+    fields:
+      total_amount: 0.80   # money field held to a higher bar
+  purchase_order:
+    min_field_confidence: 0.75
+  shipping_manifest:
+    min_field_confidence: 0.70

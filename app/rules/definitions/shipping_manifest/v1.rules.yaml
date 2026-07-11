@@ -1,0 +1,26 @@
+version: shipping_manifest.rules.v1
+doc_type: shipping_manifest
+rules:
+  - id: bill_of_lading_present
+    type: required
+    field: bill_of_lading
+    severity: error
+    message: "Bill of lading is required."
+
+  - id: carrier_present
+    type: required
+    field: carrier
+    severity: error
+    message: "Carrier is required."
+
+  - id: tracking_present
+    type: required
+    field: tracking_number
+    severity: warning
+    message: "Tracking number is missing."
+
+  - id: ship_date_not_future
+    type: date_not_future
+    field: ship_date
+    severity: warning
+    message: "Ship date is in the future."

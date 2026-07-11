@@ -5,7 +5,7 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Document, ExtractionRecord
+from app.models import Document, ExtractionRecord, ValidationResult
 
 
 class DocumentRepository:
@@ -46,5 +46,23 @@ class ExtractionRepository:
             select(ExtractionRecord)
             .where(ExtractionRecord.document_id == document_id)
             .order_by(ExtractionRecord.revision.desc())
+        )
+        return self._session.scalars(stmt).first()
+
+
+class ValidationRepository:
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def add(self, result: ValidationResult) -> ValidationResult:
+        self._session.add(result)
+        self._session.flush()
+        return result
+
+    def get_latest_for_document(self, document_id: str) -> ValidationResult | None:
+        stmt = (
+            select(ValidationResult)
+            .where(ValidationResult.document_id == document_id)
+            .order_by(ValidationResult.created_at.desc())
         )
         return self._session.scalars(stmt).first()

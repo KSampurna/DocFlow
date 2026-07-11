@@ -1,0 +1,40 @@
+version: invoice.rules.v1
+doc_type: invoice
+rules:
+  - id: invoice_number_present
+    type: required
+    field: invoice_number
+    severity: error
+    message: "Invoice number is required."
+
+  - id: vendor_present
+    type: required
+    field: vendor_name
+    severity: error
+    message: "Vendor name is required."
+
+  - id: total_present
+    type: required
+    field: total_amount
+    severity: error
+    message: "Total amount is required."
+
+  - id: total_non_negative
+    type: non_negative
+    field: total_amount
+    severity: error
+    message: "Total amount must not be negative."
+
+  - id: totals_reconcile
+    type: sum_check
+    fields: [subtotal, tax]
+    equals: total_amount
+    tolerance: 0.01
+    severity: error
+    message: "Subtotal plus tax must equal the total amount."
+
+  - id: invoice_date_not_future
+    type: date_not_future
+    field: invoice_date
+    severity: warning
+    message: "Invoice date is in the future."
