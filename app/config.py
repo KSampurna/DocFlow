@@ -46,6 +46,12 @@ class Settings(BaseSettings):
     # exists from day one so multi-tenancy is a data change, not a migration.
     default_tenant_id: str = "00000000-0000-0000-0000-000000000000"
 
+    # --- HITL review -------------------------------------------------------------
+    # Standard SLA for a review task, and how long a reviewer's claim lease holds
+    # before it's released for reassignment.
+    hitl_sla_hours: float = 4.0
+    hitl_lease_minutes: float = 15.0
+
 
 _settings: Settings | None = None
 

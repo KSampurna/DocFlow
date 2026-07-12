@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>DocFlow — Reviewer</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 1.5rem; max-width: 1000px; }
+  h1 { font-size: 1.25rem; }
+  .row { display: flex; gap: 1.5rem; align-items: flex-start; }
+  .col { flex: 1; min-width: 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+  th, td { border: 1px solid #8884; padding: 0.35rem 0.5rem; text-align: left; }
+  .queue li { cursor: pointer; padding: 0.4rem; border: 1px solid #8884; margin-bottom: 0.3rem; border-radius: 4px; list-style: none; }
+  .queue { padding: 0; }
+  .pill { font-size: 0.75rem; padding: 0.1rem 0.4rem; border-radius: 999px; background: #8883; }
+  input { width: 100%; box-sizing: border-box; }
+  button { padding: 0.4rem 0.8rem; margin-right: 0.5rem; cursor: pointer; }
+  .muted { opacity: 0.7; font-size: 0.85rem; }
+  #msg { margin: 0.5rem 0; min-height: 1.2rem; }
+</style>
+</head>
+<body>
+<h1>DocFlow — reviewer queue</h1>
+<p class="muted">Reviewer id: <input id="reviewer" value="reviewer-1" style="width:12rem" /></p>
+<div class="row">
+  <div class="col" style="max-width: 320px">
+    <h2 style="font-size:1rem">Open tasks</h2>
+    <ul id="queue" class="queue"></ul>
+    <button onclick="loadQueue()">Refresh</button>
+    <button onclick="escalate()">Escalate overdue</button>
+  </div>
+  <div class="col">
+    <div id="detail" class="muted">Select a task to review.</div>
+    <div id="msg"></div>
+  </div>
+</div>
+<script>
+let current = null;
+
+async function loadQueue() {
+  const r = await fetch('/tasks');
+  const tasks = await r.json();
+  const ul = document.getElementById('queue');
+  ul.innerHTML = '';
+  if (!tasks.length) { ul.innerHTML = '<li class="muted">Queue is empty.</li>'; return; }
+  for (const t of tasks) {
+    const li = document.createElement('li');
+    li.innerHTML = `<span class="pill">${t.queue_reason}</span> ${t.status}` +
+      (t.escalated ? ' <span class="pill">escalated</span>' : '') +
+      `<br><span class="muted">${t.routing_detail || ''}</span>`;
+    li.onclick = () => openTask(t.task_id);
+    ul.appendChild(li);
+  }
+}
+
+async function openTask(id) {
+  const r = await fetch('/tasks/' + id);
+  current = await r.json();
+  const t = current.task, d = current.document, e = current.extraction;
+  let rows = '';
+  if (e) {
+    for (const [name, f] of Object.entries(e.fields)) {
+      rows += `<tr><td>${name}</td><td><input id="f_${name}" value="${f.value ?? ''}"></td>` +
+        `<td>${(f.confidence ?? '').toString()}</td></tr>`;
+    }
+  }
+  document.getElementById('detail').innerHTML = `
+    <h2 style="font-size:1rem">${d.doc_type || 'unclassified'} — ${t.queue_reason}</h2>
+    <p class="muted">document ${d.document_id}<br>reason: ${t.routing_detail || ''} · status: ${d.status}</p>
+    <table><thead><tr><th>field</th><th>value</th><th>conf</th></tr></thead><tbody>${rows || '<tr><td colspan=3 class="muted">no extracted fields</td></tr>'}</tbody></table>
+    <p style="margin-top:1rem">
+      <button onclick="claim()">Claim</button>
+      <button onclick="resolve('corrected')">Save corrections</button>
+      <button onclick="resolve('approved_as_is')">Approve as-is</button>
+      <button onclick="resolve('rejected')">Reject</button>
+    </p>`;
+  msg('');
+}
+
+function reviewer() { return document.getElementById('reviewer').value; }
+function msg(s) { document.getElementById('msg').textContent = s; }
+
+async function claim() {
+  const r = await fetch(`/tasks/${current.task.task_id}/claim`, {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({reviewer_id: reviewer()})
+  });
+  msg(r.ok ? 'Claimed.' : 'Claim failed: ' + (await r.json()).detail);
+}
+
+async function resolve(kind) {
+  const corrections = {};
+  if (kind === 'corrected' && current.extraction) {
+    for (const name of Object.keys(current.extraction.fields)) {
+      const el = document.getElementById('f_' + name);
+      if (el) corrections[name] = el.value;
+    }
+  }
+  const r = await fetch(`/tasks/${current.task.task_id}/resolve`, {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({reviewer_id: reviewer(), resolution: kind, corrections})
+  });
+  if (r.ok) { msg('Resolved: ' + kind); loadQueue(); document.getElementById('detail').innerHTML = '<span class="muted">Select a task.</span>'; }
+  else { msg('Failed: ' + (await r.json()).detail); }
+}
+
+async function escalate() {
+  const r = await fetch('/tasks/escalate-overdue', {method: 'POST'});
+  const d = await r.json();
+  msg(`Escalated ${d.escalated} overdue task(s).`); loadQueue();
+}
+
+loadQueue();
+</script>
+</body>
+</html>

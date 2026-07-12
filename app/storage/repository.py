@@ -5,7 +5,7 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Document, ExtractionRecord, ValidationResult
+from app.models import Document, ExtractionRecord, HitlTask, TaskStatus, ValidationResult
 
 
 class DocumentRepository:
@@ -64,5 +64,18 @@ class ValidationRepository:
             select(ValidationResult)
             .where(ValidationResult.document_id == document_id)
             .order_by(ValidationResult.created_at.desc())
+        )
+        return self._session.scalars(stmt).first()
+
+
+class HitlRepository:
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def get_open_for_document(self, document_id: str) -> HitlTask | None:
+        stmt = (
+            select(HitlTask)
+            .where(HitlTask.document_id == document_id, HitlTask.status != TaskStatus.RESOLVED)
+            .order_by(HitlTask.created_at.desc())
         )
         return self._session.scalars(stmt).first()

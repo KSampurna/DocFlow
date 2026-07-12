@@ -7,12 +7,13 @@ DocFlow is a production-inspired AI-powered Intelligent Document Processing (IDP
 - **Phase 2 — Milestone 1 (Ingestion + Classification):** complete ([details](docs/milestones/M1-ingestion-classification.md))
 - **Phase 2 — Milestone 2 (Extraction pipeline):** complete ([details](docs/milestones/M2-extraction.md))
 - **Phase 2 — Milestone 3 (Validation engine):** complete ([details](docs/milestones/M3-validation.md))
+- **Phase 2 — Milestone 4 (Exception / HITL workflow):** complete ([details](docs/milestones/M4-hitl.md))
 
 ## Quickstart
 
 ```bash
 python -m venv .venv && ./.venv/Scripts/pip install -e ".[dev]"
-./.venv/Scripts/python -m pytest                       # 52 tests, no services needed
+./.venv/Scripts/python -m pytest                       # 68 tests, no services needed
 ./.venv/Scripts/python -m uvicorn app.main:app --reload  # http://127.0.0.1:8000/docs
 ```
 
@@ -25,10 +26,13 @@ with Claude.
 
 | Method | Path | Purpose |
 |---|---|---|
-| `POST` | `/documents` | Upload → ingest, dedup, classify, extract, validate (all in response) |
+| `POST` | `/documents` | Upload → ingest, dedup, classify, extract, validate, route (all in response) |
 | `GET` | `/documents/{id}` | Fetch document metadata |
 | `GET` | `/documents/{id}/extraction` | Fetch the structured extraction (fields + confidence + provenance) |
 | `GET` | `/documents/{id}/validation` | Fetch the validation result (rules + cross-reference + verdict) |
+| `GET` | `/tasks` · `/tasks/{id}` | HITL review queue and task detail |
+| `POST` | `/tasks/{id}/claim` · `/resolve` | Claim (lease + optimistic lock) and correct/approve/reject |
+| `GET` | `/review` | Minimal reviewer UI |
 | `GET` | `/doc-types` | List supported document types |
 | `GET` | `/health` | Liveness |
 
@@ -37,4 +41,4 @@ with Claude.
 - [Architecture overview](docs/architecture/overview.md) — narrative walkthrough
 - [Architecture reference](docs/architecture/README.md) — system context, service breakdown, data model, sequence diagrams, tech stack, NFRs
 - [Architecture Decision Records](docs/adr/README.md)
-- Milestones: [M1](docs/milestones/M1-ingestion-classification.md) · [M2](docs/milestones/M2-extraction.md) · [M3](docs/milestones/M3-validation.md)
+- Milestones: [M1](docs/milestones/M1-ingestion-classification.md) · [M2](docs/milestones/M2-extraction.md) · [M3](docs/milestones/M3-validation.md) · [M4](docs/milestones/M4-hitl.md)

@@ -11,7 +11,7 @@ from __future__ import annotations
 import enum
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, DateTime, Enum, Float, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import JSON, Boolean, DateTime, Enum, Float, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -28,6 +28,8 @@ class DocumentStatus(str, enum.Enum):
     EXTRACTED = "extracted"
     VALIDATED = "validated"
     PENDING_REVIEW = "pending_review"
+    APPROVED = "approved"
+    REJECTED = "rejected"
     FAILED = "failed"
 
 
@@ -35,6 +37,27 @@ class Verdict(str, enum.Enum):
     PASS = "pass"
     NEEDS_REVIEW = "needs_review"
     FAIL = "fail"
+
+
+class QueueReason(str, enum.Enum):
+    LOW_CONFIDENCE = "low_confidence"
+    RULE_FAILURE = "rule_failure"
+    XREF_MISMATCH = "xref_mismatch"
+    DUPLICATE_SUSPECTED = "duplicate_suspected"
+    UNCLASSIFIED = "unclassified"
+    BLIND_AUDIT = "blind_audit"
+
+
+class TaskStatus(str, enum.Enum):
+    OPEN = "open"
+    CLAIMED = "claimed"
+    RESOLVED = "resolved"
+
+
+class Resolution(str, enum.Enum):
+    CORRECTED = "corrected"
+    APPROVED_AS_IS = "approved_as_is"
+    REJECTED = "rejected"
 
 
 class Channel(str, enum.Enum):
@@ -130,3 +153,69 @@ class ValidationResult(Base):
 
     def __repr__(self) -> str:  # pragma: no cover - debug aid
         return f"<ValidationResult {self.document_id} {self.overall_verdict.value}>"
+
+
+class HitlTask(Base):
+    """A human-review task (data-model.md §4).
+
+    Created when a document routes to review (validation ``needs_review`` or an
+    unclassified document). ``row_version`` is an optimistic lock: claiming CAS-updates
+    on it so two reviewers can't hold the same task (sequence-diagrams.md §2a). The lease
+    (``lease_holder`` + ``lease_expires_at``) is released on expiry for reassignment.
+    """
+
+    __tablename__ = "hitl_tasks"
+
+    task_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    document_id: Mapped[str] = mapped_column(String(36), ForeignKey("documents.document_id"), index=True)
+    tenant_id: Mapped[str] = mapped_column(String(36), index=True)
+
+    queue_reason: Mapped[QueueReason] = mapped_column(Enum(QueueReason), index=True)
+    routing_detail: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    status: Mapped[TaskStatus] = mapped_column(Enum(TaskStatus), default=TaskStatus.OPEN, index=True)
+
+    extraction_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    validation_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+
+    assigned_to: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    lease_holder: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    row_version: Mapped[int] = mapped_column(Integer, default=1)
+
+    sla_due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    escalated: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    resolution: Mapped[Resolution | None] = mapped_column(Enum(Resolution), nullable=True)
+    resolved_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+    def __repr__(self) -> str:  # pragma: no cover - debug aid
+        return f"<HitlTask {self.task_id} {self.queue_reason.value} {self.status.value}>"
+
+
+class Correction(Base):
+    """An attributable field correction from a reviewer (data-model.md §5).
+
+    Retains the original model output and confidence so accuracy-over-time analysis
+    isn't destroyed by corrections, and records who made it — the labeled example the
+    active-learning loop (M5) consumes.
+    """
+
+    __tablename__ = "corrections"
+
+    correction_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    task_id: Mapped[str] = mapped_column(String(36), ForeignKey("hitl_tasks.task_id"), index=True)
+    document_id: Mapped[str] = mapped_column(String(36), index=True)
+    field_name: Mapped[str] = mapped_column(String(128))
+
+    original_value: Mapped[dict] = mapped_column(JSON, nullable=True)
+    corrected_value: Mapped[dict] = mapped_column(JSON, nullable=True)
+    original_confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+    reviewer_id: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+    def __repr__(self) -> str:  # pragma: no cover - debug aid
+        return f"<Correction {self.document_id}.{self.field_name} by {self.reviewer_id}>"
