@@ -5,7 +5,7 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Document
+from app.models import Document, ExtractionRecord
 
 
 class DocumentRepository:
@@ -24,5 +24,27 @@ class DocumentRepository:
         stmt = select(Document).where(
             Document.tenant_id == tenant_id,
             Document.content_hash == content_hash,
+        )
+        return self._session.scalars(stmt).first()
+
+
+class ExtractionRepository:
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def add(self, record: ExtractionRecord) -> ExtractionRecord:
+        self._session.add(record)
+        self._session.flush()
+        return record
+
+    def get_by_idempotency_key(self, key: str) -> ExtractionRecord | None:
+        stmt = select(ExtractionRecord).where(ExtractionRecord.stage_idempotency_key == key)
+        return self._session.scalars(stmt).first()
+
+    def get_latest_for_document(self, document_id: str) -> ExtractionRecord | None:
+        stmt = (
+            select(ExtractionRecord)
+            .where(ExtractionRecord.document_id == document_id)
+            .order_by(ExtractionRecord.revision.desc())
         )
         return self._session.scalars(stmt).first()

@@ -5,6 +5,7 @@ DocFlow is a production-inspired AI-powered Intelligent Document Processing (IDP
 
 - **Phase 1 — Architecture & design:** complete ([docs/architecture](docs/architecture/README.md), [ADRs](docs/adr/README.md))
 - **Phase 2 — Milestone 1 (Ingestion + Classification):** complete ([details](docs/milestones/M1-ingestion-classification.md))
+- **Phase 2 — Milestone 2 (Extraction pipeline):** complete ([details](docs/milestones/M2-extraction.md))
 
 ## Quickstart
 
@@ -19,12 +20,13 @@ stub classifier — no database, cloud, or API key required. `docker compose up`
 Postgres + MinIO; set `DOCFLOW_CLASSIFIER_BACKEND=claude` with an API key to classify
 with Claude.
 
-## API (Milestone 1)
+## API
 
 | Method | Path | Purpose |
 |---|---|---|
-| `POST` | `/documents` | Upload a document → ingest, dedup, classify, store |
+| `POST` | `/documents` | Upload → ingest, dedup, classify, extract, store (extraction in response) |
 | `GET` | `/documents/{id}` | Fetch document metadata |
+| `GET` | `/documents/{id}/extraction` | Fetch the structured extraction (fields + confidence + provenance) |
 | `GET` | `/doc-types` | List supported document types |
 | `GET` | `/health` | Liveness |
 

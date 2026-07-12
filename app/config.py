@@ -29,6 +29,12 @@ class Settings(BaseSettings):
     anthropic_api_key: str = ""
     classifier_model: str = "claude-sonnet-5"
 
+    # --- Extraction --------------------------------------------------------------
+    # "stub"   -> deterministic rule-based extractor (no API calls; used in tests/dev)
+    # "claude" -> Claude extractor (requires DOCFLOW_ANTHROPIC_API_KEY)
+    extractor_backend: str = "stub"
+    extractor_model: str = "claude-sonnet-5"
+
     # Below this confidence, classification is treated as "unclassified" and the
     # document is flagged for review rather than assigned a type (see ADR — unknown
     # / low-confidence handling in high-level-architecture.md).

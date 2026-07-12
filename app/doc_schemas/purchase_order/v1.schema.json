@@ -1,0 +1,15 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "purchase_order.v1",
+  "title": "Purchase Order",
+  "type": "object",
+  "properties": {
+    "po_number": { "type": "string", "description": "The purchase order identifier." },
+    "buyer_name": { "type": "string", "description": "The organization placing the order." },
+    "supplier_name": { "type": "string", "description": "The organization the order is placed with." },
+    "order_date": { "type": "string", "format": "date", "description": "Date the order was placed (YYYY-MM-DD)." },
+    "ship_to": { "type": "string", "description": "Delivery address for the order." },
+    "total_amount": { "type": "number", "description": "Total order value." }
+  },
+  "required": ["po_number", "supplier_name", "total_amount"]
+}

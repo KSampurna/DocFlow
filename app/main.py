@@ -18,10 +18,13 @@ from app.classifiers import get_classifier
 from app.config import Settings, get_settings
 from app.db import create_all, get_session
 from app.doctypes import doc_type_names
-from app.schemas import DocumentResponse, UploadResponse
+from app.extraction import get_extractor
+from app.schemas import DocumentResponse, ExtractionResponse, UploadResponse
+from app.services.extraction_service import ExtractionService
 from app.services.ingestion import IngestionError, IngestionService
+from app.services.pipeline import ProcessingPipeline
 from app.storage.blob import LocalBlobStore
-from app.storage.repository import DocumentRepository
+from app.storage.repository import DocumentRepository, ExtractionRepository
 
 
 @asynccontextmanager
@@ -39,15 +42,20 @@ app = FastAPI(
 )
 
 
-def _ingestion_service(
+def _pipeline(
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
-) -> IngestionService:
-    return IngestionService(
+) -> ProcessingPipeline:
+    extraction_repo = ExtractionRepository(session)
+    ingestion = IngestionService(
         settings=settings,
         repository=DocumentRepository(session),
         blob_store=LocalBlobStore(settings.blob_root),
         classifier=get_classifier(settings),
+    )
+    extraction = ExtractionService(repository=extraction_repo, extractor=get_extractor(settings))
+    return ProcessingPipeline(
+        ingestion=ingestion, extraction=extraction, extraction_repo=extraction_repo
     )
 
 
@@ -64,11 +72,11 @@ def doc_types() -> dict[str, list[str]]:
 @app.post("/documents", response_model=UploadResponse, status_code=201)
 async def upload_document(
     file: UploadFile = File(...),
-    service: IngestionService = Depends(_ingestion_service),
+    pipeline: ProcessingPipeline = Depends(_pipeline),
 ) -> UploadResponse:
     content = await file.read()
     try:
-        result = service.ingest_upload(
+        result = pipeline.process_upload(
             content=content,
             filename=file.filename,
             content_type=file.content_type,
@@ -79,6 +87,7 @@ async def upload_document(
     return UploadResponse(
         document=DocumentResponse.from_document(result.document),
         duplicate=result.duplicate,
+        extraction=ExtractionResponse.from_record(result.extraction) if result.extraction else None,
     )
 
 
@@ -91,3 +100,16 @@ def get_document(
     if doc is None:
         raise HTTPException(status_code=404, detail="document not found")
     return DocumentResponse.from_document(doc)
+
+
+@app.get("/documents/{document_id}/extraction", response_model=ExtractionResponse)
+def get_extraction(
+    document_id: str,
+    session: Session = Depends(get_session),
+) -> ExtractionResponse:
+    if DocumentRepository(session).get(document_id) is None:
+        raise HTTPException(status_code=404, detail="document not found")
+    record = ExtractionRepository(session).get_latest_for_document(document_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="no extraction for document")
+    return ExtractionResponse.from_record(record)

@@ -1,0 +1,15 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "shipping_manifest.v1",
+  "title": "Shipping Manifest",
+  "type": "object",
+  "properties": {
+    "bill_of_lading": { "type": "string", "description": "Bill of lading number." },
+    "carrier": { "type": "string", "description": "The shipping carrier." },
+    "tracking_number": { "type": "string", "description": "Carrier tracking number." },
+    "container_number": { "type": "string", "description": "Container identifier." },
+    "gross_weight": { "type": "string", "description": "Gross weight including units, e.g. '1200 kg'." },
+    "ship_date": { "type": "string", "format": "date", "description": "Date shipped (YYYY-MM-DD)." }
+  },
+  "required": ["bill_of_lading", "carrier"]
+}
