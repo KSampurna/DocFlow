@@ -11,7 +11,8 @@ def test_upload_returns_extraction(client, sample_docs):
     assert resp.status_code == 201
     body = resp.json()
 
-    assert body["document"]["status"] == "extracted"
+    # Full pipeline runs through validation; a clean invoice ends "validated".
+    assert body["document"]["status"] == "validated"
     ext = body["extraction"]
     assert ext is not None
     assert ext["doc_type"] == "invoice"

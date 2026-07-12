@@ -47,6 +47,7 @@ def create_all() -> None:
     """Create tables. MVP convenience in place of a migration tool (Alembic later)."""
     # Import models so they register on the metadata before create_all.
     from app import models  # noqa: F401
+    from app.erp import models as erp_models  # noqa: F401
 
     Base.metadata.create_all(bind=get_engine())
 

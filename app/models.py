@@ -26,6 +26,15 @@ class DocumentStatus(str, enum.Enum):
     CLASSIFIED = "classified"
     UNCLASSIFIED = "unclassified"
     EXTRACTED = "extracted"
+    VALIDATED = "validated"
+    PENDING_REVIEW = "pending_review"
+    FAILED = "failed"
+
+
+class Verdict(str, enum.Enum):
+    PASS = "pass"
+    NEEDS_REVIEW = "needs_review"
+    FAIL = "fail"
 
 
 class Channel(str, enum.Enum):
@@ -89,3 +98,35 @@ class ExtractionRecord(Base):
 
     def __repr__(self) -> str:  # pragma: no cover - debug aid
         return f"<ExtractionRecord {self.document_id} {self.schema_version} rev{self.revision}>"
+
+
+class ValidationResult(Base):
+    """Outcome of validating a document's extraction (data-model.md §3).
+
+    Stamped with ``ruleset_version`` and ``threshold_set_version`` so any past routing
+    decision can be reconstructed even after rules/thresholds change (ADR-0011). Unlike
+    extraction, validation is *not* globally cached on a content key — it cross-references
+    mutable ERP state, so a re-validation is legitimately new work (ADR-0009). In the M3
+    monolith it runs once per pipeline execution.
+    """
+
+    __tablename__ = "validation_results"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    document_id: Mapped[str] = mapped_column(String(36), ForeignKey("documents.document_id"), index=True)
+    extraction_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+
+    ruleset_version: Mapped[str] = mapped_column(String(64))
+    threshold_set_version: Mapped[str] = mapped_column(String(64))
+
+    overall_verdict: Mapped[Verdict] = mapped_column(Enum(Verdict))
+    routing_reason: Mapped[str | None] = mapped_column(String(256), nullable=True)
+
+    rule_results: Mapped[list] = mapped_column(JSON, default=list)
+    xref_results: Mapped[list] = mapped_column(JSON, default=list)
+    field_confidences: Mapped[dict] = mapped_column(JSON, default=dict)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+    def __repr__(self) -> str:  # pragma: no cover - debug aid
+        return f"<ValidationResult {self.document_id} {self.overall_verdict.value}>"

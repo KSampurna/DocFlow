@@ -22,9 +22,9 @@ def test_upload_classifies_and_persists(client, sample_docs):
     assert body["duplicate"] is False
     doc = body["document"]
     assert doc["doc_type"] == "invoice"
-    # The upload endpoint now runs the full pipeline (ingest -> classify -> extract),
-    # so a classified document lands in the "extracted" state.
-    assert doc["status"] == "extracted"
+    # The upload endpoint runs the full pipeline (ingest -> classify -> extract ->
+    # validate); a clean invoice passes validation and lands in the "validated" state.
+    assert doc["status"] == "validated"
 
     # Round-trip: GET the document back.
     got = client.get(f"/documents/{doc['document_id']}")

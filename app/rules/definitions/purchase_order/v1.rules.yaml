@@ -1,0 +1,32 @@
+version: purchase_order.rules.v1
+doc_type: purchase_order
+rules:
+  - id: po_number_present
+    type: required
+    field: po_number
+    severity: error
+    message: "PO number is required."
+
+  - id: supplier_present
+    type: required
+    field: supplier_name
+    severity: error
+    message: "Supplier name is required."
+
+  - id: total_present
+    type: required
+    field: total_amount
+    severity: error
+    message: "Total amount is required."
+
+  - id: total_non_negative
+    type: non_negative
+    field: total_amount
+    severity: error
+    message: "Total amount must not be negative."
+
+  - id: order_date_not_future
+    type: date_not_future
+    field: order_date
+    severity: warning
+    message: "Order date is in the future."

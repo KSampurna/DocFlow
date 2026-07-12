@@ -7,7 +7,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
-from app.models import Document, ExtractionRecord
+from app.models import Document, ExtractionRecord, ValidationResult
 
 
 class DocumentResponse(BaseModel):
@@ -73,11 +73,42 @@ class ExtractionResponse(BaseModel):
         )
 
 
+class ValidationResponse(BaseModel):
+    """A validation result: rule outcomes, cross-reference checks, the confidence
+    snapshot, and the routing verdict — stamped with the ruleset/threshold versions."""
+
+    document_id: str
+    verdict: str
+    routing_reason: str | None
+    ruleset_version: str
+    threshold_set_version: str
+    rule_results: list[Any]
+    xref_results: list[Any]
+    field_confidences: dict[str, float]
+    created_at: datetime
+
+    @classmethod
+    def from_result(cls, r: ValidationResult) -> "ValidationResponse":
+        return cls(
+            document_id=r.document_id,
+            verdict=r.overall_verdict.value,
+            routing_reason=r.routing_reason,
+            ruleset_version=r.ruleset_version,
+            threshold_set_version=r.threshold_set_version,
+            rule_results=r.rule_results or [],
+            xref_results=r.xref_results or [],
+            field_confidences=r.field_confidences or {},
+            created_at=r.created_at,
+        )
+
+
 class UploadResponse(BaseModel):
     """Returned by the upload endpoint. ``duplicate`` is true when the same bytes were
     already ingested for this tenant — the existing document is returned unchanged.
-    ``extraction`` is present once a classified document has been extracted."""
+    ``extraction`` is present once a classified document has been extracted;
+    ``validation`` once it has been validated."""
 
     document: DocumentResponse
     duplicate: bool = False
     extraction: ExtractionResponse | None = None
+    validation: ValidationResponse | None = None
