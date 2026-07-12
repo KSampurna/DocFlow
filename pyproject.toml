@@ -29,7 +29,7 @@ build-backend = "setuptools.build_meta"
 include = ["app*"]
 
 [tool.setuptools.package-data]
-app = ["doc_schemas/**/*.json", "rules/**/*.yaml"]
+app = ["doc_schemas/**/*.json", "rules/**/*.yaml", "static/*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

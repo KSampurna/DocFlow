@@ -7,7 +7,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
-from app.models import Document, ExtractionRecord, ValidationResult
+from app.models import Document, ExtractionRecord, HitlTask, ValidationResult
 
 
 class DocumentResponse(BaseModel):
@@ -102,13 +102,69 @@ class ValidationResponse(BaseModel):
         )
 
 
+class TaskResponse(BaseModel):
+    """A HITL review task."""
+
+    task_id: str
+    document_id: str
+    queue_reason: str
+    routing_detail: str | None
+    status: str
+    assigned_to: str | None
+    lease_holder: str | None
+    lease_expires_at: datetime | None
+    sla_due_at: datetime
+    escalated: bool
+    resolution: str | None
+    resolved_by: str | None
+    created_at: datetime
+
+    @classmethod
+    def from_task(cls, t: "HitlTask") -> "TaskResponse":
+        return cls(
+            task_id=t.task_id,
+            document_id=t.document_id,
+            queue_reason=t.queue_reason.value,
+            routing_detail=t.routing_detail,
+            status=t.status.value,
+            assigned_to=t.assigned_to,
+            lease_holder=t.lease_holder,
+            lease_expires_at=t.lease_expires_at,
+            sla_due_at=t.sla_due_at,
+            escalated=t.escalated,
+            resolution=t.resolution.value if t.resolution else None,
+            resolved_by=t.resolved_by,
+            created_at=t.created_at,
+        )
+
+
+class TaskDetailResponse(BaseModel):
+    """A task plus the document/extraction/validation a reviewer needs to decide."""
+
+    task: TaskResponse
+    document: DocumentResponse
+    extraction: ExtractionResponse | None = None
+    validation: ValidationResponse | None = None
+
+
+class ClaimRequest(BaseModel):
+    reviewer_id: str
+
+
+class ResolveRequest(BaseModel):
+    reviewer_id: str
+    resolution: str  # "corrected" | "approved_as_is" | "rejected"
+    corrections: dict[str, Any] = {}
+
+
 class UploadResponse(BaseModel):
     """Returned by the upload endpoint. ``duplicate`` is true when the same bytes were
     already ingested for this tenant — the existing document is returned unchanged.
     ``extraction`` is present once a classified document has been extracted;
-    ``validation`` once it has been validated."""
+    ``validation`` once it has been validated; ``task`` when it routed to review."""
 
     document: DocumentResponse
     duplicate: bool = False
     extraction: ExtractionResponse | None = None
     validation: ValidationResponse | None = None
+    task: TaskResponse | None = None

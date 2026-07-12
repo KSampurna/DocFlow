@@ -1,10 +1,16 @@
 """FastAPI application — API surface.
 
 Endpoints:
-    POST /documents                 upload (ingest + classify + extract + validate)
+    POST /documents                 upload (ingest + classify + extract + validate + route)
     GET  /documents/{id}            fetch a document's metadata
     GET  /documents/{id}/extraction fetch the structured extraction
     GET  /documents/{id}/validation fetch the validation result
+    GET  /tasks                     list open review tasks (HITL queue)
+    GET  /tasks/{id}                task detail for review (doc + extraction + validation)
+    POST /tasks/{id}/claim          claim a task (lease + optimistic lock)
+    POST /tasks/{id}/resolve        correct / approve / reject
+    POST /tasks/escalate-overdue    SLA sweep (marks past-due tasks escalated)
+    GET  /review                    minimal reviewer UI
     GET  /doc-types                 list supported document types
     GET  /health                    liveness
 """
@@ -12,8 +18,10 @@ Endpoints:
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
+from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 
 from app.classifiers import get_classifier
@@ -22,13 +30,29 @@ from app.db import create_all, get_session
 from app.doctypes import doc_type_names
 from app.erp import MockERPConnector, seed_erp
 from app.extraction import get_extractor
-from app.schemas import DocumentResponse, ExtractionResponse, UploadResponse, ValidationResponse
+from app.hitl import HitlConflictError, HitlService, ResolveInput
+from app.models import Resolution
+from app.schemas import (
+    ClaimRequest,
+    DocumentResponse,
+    ExtractionResponse,
+    ResolveRequest,
+    TaskDetailResponse,
+    TaskResponse,
+    UploadResponse,
+    ValidationResponse,
+)
 from app.services.extraction_service import ExtractionService
 from app.services.ingestion import IngestionError, IngestionService
 from app.services.pipeline import ProcessingPipeline
 from app.services.validation_service import ValidationService
 from app.storage.blob import LocalBlobStore
-from app.storage.repository import DocumentRepository, ExtractionRepository, ValidationRepository
+from app.storage.repository import (
+    DocumentRepository,
+    ExtractionRepository,
+    HitlRepository,
+    ValidationRepository,
+)
 from app.validation import ValidationEngine
 
 
@@ -75,9 +99,18 @@ def _pipeline(
         ingestion=ingestion,
         extraction=extraction,
         validation=validation,
+        hitl=HitlService(settings=settings, session=session),
         extraction_repo=extraction_repo,
         validation_repo=validation_repo,
+        hitl_repo=HitlRepository(session),
     )
+
+
+def _hitl_service(
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> HitlService:
+    return HitlService(settings=settings, session=session)
 
 
 @app.get("/health")
@@ -110,6 +143,7 @@ async def upload_document(
         duplicate=result.duplicate,
         extraction=ExtractionResponse.from_record(result.extraction) if result.extraction else None,
         validation=ValidationResponse.from_result(result.validation) if result.validation else None,
+        task=TaskResponse.from_task(result.task) if result.task else None,
     )
 
 
@@ -148,3 +182,79 @@ def get_validation(
     if result is None:
         raise HTTPException(status_code=404, detail="no validation for document")
     return ValidationResponse.from_result(result)
+
+
+# ---- HITL review queue ------------------------------------------------------------
+
+
+@app.get("/tasks", response_model=list[TaskResponse])
+def list_tasks(hitl: HitlService = Depends(_hitl_service)) -> list[TaskResponse]:
+    return [TaskResponse.from_task(t) for t in hitl.list_open()]
+
+
+@app.get("/tasks/{task_id}", response_model=TaskDetailResponse)
+def get_task(
+    task_id: str,
+    session: Session = Depends(get_session),
+    hitl: HitlService = Depends(_hitl_service),
+) -> TaskDetailResponse:
+    task = hitl.get(task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="task not found")
+    document = DocumentRepository(session).get(task.document_id)
+    extraction = ExtractionRepository(session).get_latest_for_document(task.document_id)
+    validation = ValidationRepository(session).get_latest_for_document(task.document_id)
+    return TaskDetailResponse(
+        task=TaskResponse.from_task(task),
+        document=DocumentResponse.from_document(document),
+        extraction=ExtractionResponse.from_record(extraction) if extraction else None,
+        validation=ValidationResponse.from_result(validation) if validation else None,
+    )
+
+
+@app.post("/tasks/escalate-overdue")
+def escalate_overdue(hitl: HitlService = Depends(_hitl_service)) -> dict[str, int]:
+    return {"escalated": hitl.escalate_overdue()}
+
+
+@app.post("/tasks/{task_id}/claim", response_model=TaskResponse)
+def claim_task(
+    task_id: str,
+    body: ClaimRequest,
+    hitl: HitlService = Depends(_hitl_service),
+) -> TaskResponse:
+    try:
+        task = hitl.claim(task_id, body.reviewer_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="task not found") from None
+    except HitlConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return TaskResponse.from_task(task)
+
+
+@app.post("/tasks/{task_id}/resolve", response_model=TaskResponse)
+def resolve_task(
+    task_id: str,
+    body: ResolveRequest,
+    hitl: HitlService = Depends(_hitl_service),
+) -> TaskResponse:
+    try:
+        resolution = Resolution(body.resolution)
+    except ValueError:
+        raise HTTPException(status_code=422, detail=f"invalid resolution: {body.resolution}") from None
+    try:
+        task = hitl.resolve(
+            task_id,
+            ResolveInput(reviewer_id=body.reviewer_id, resolution=resolution, corrections=body.corrections),
+        )
+    except KeyError:
+        raise HTTPException(status_code=404, detail="task not found") from None
+    except HitlConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return TaskResponse.from_task(task)
+
+
+@app.get("/review", response_class=HTMLResponse)
+def review_page() -> str:
+    """Minimal reviewer UI. The polished React dashboard is Milestone 7."""
+    return (Path(__file__).parent / "static" / "review.html").read_text(encoding="utf-8")
