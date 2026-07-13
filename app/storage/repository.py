@@ -5,7 +5,7 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Document, ExtractionRecord, HitlTask, TaskStatus, ValidationResult
+from app.models import Correction, Document, ExtractionRecord, HitlTask, TaskStatus, ValidationResult
 
 
 class DocumentRepository:
@@ -79,3 +79,20 @@ class HitlRepository:
             .order_by(HitlTask.created_at.desc())
         )
         return self._session.scalars(stmt).first()
+
+
+class CorrectionRepository:
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def list(self, *, doc_type: str | None = None, limit: int = 200) -> list[Correction]:
+        stmt = select(Correction).order_by(Correction.created_at.desc()).limit(limit)
+        if doc_type is not None:
+            stmt = (
+                select(Correction)
+                .join(Document, Document.document_id == Correction.document_id)
+                .where(Document.doc_type == doc_type)
+                .order_by(Correction.created_at.desc())
+                .limit(limit)
+            )
+        return list(self._session.scalars(stmt))

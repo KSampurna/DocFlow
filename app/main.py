@@ -30,13 +30,19 @@ from app.db import create_all, get_session
 from app.doctypes import doc_type_names
 from app.erp import MockERPConnector, seed_erp
 from app.extraction import get_extractor
+from app.feedback import FeedbackError, FeedbackService, ModelRegistry, RegistryError
 from app.hitl import HitlConflictError, HitlService, ResolveInput
-from app.models import Resolution
+from app.models import ModelRole, Resolution
 from app.schemas import (
     ClaimRequest,
+    CorrectionResponse,
     DocumentResponse,
     ExtractionResponse,
+    ModelVersionResponse,
+    PromoteRequest,
     ResolveRequest,
+    RetrainRequest,
+    RetrainResponse,
     TaskDetailResponse,
     TaskResponse,
     UploadResponse,
@@ -48,6 +54,7 @@ from app.services.pipeline import ProcessingPipeline
 from app.services.validation_service import ValidationService
 from app.storage.blob import LocalBlobStore
 from app.storage.repository import (
+    CorrectionRepository,
     DocumentRepository,
     ExtractionRepository,
     HitlRepository,
@@ -111,6 +118,18 @@ def _hitl_service(
     settings: Settings = Depends(get_settings),
 ) -> HitlService:
     return HitlService(settings=settings, session=session)
+
+
+def _feedback_service(
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> FeedbackService:
+    return FeedbackService(
+        settings=settings,
+        session=session,
+        blob_store=LocalBlobStore(settings.blob_root),
+        registry=ModelRegistry(session, promotion_min_f1_delta=settings.promotion_min_f1_delta),
+    )
 
 
 @app.get("/health")
@@ -258,3 +277,58 @@ def resolve_task(
 def review_page() -> str:
     """Minimal reviewer UI. The polished React dashboard is Milestone 7."""
     return (Path(__file__).parent / "static" / "review.html").read_text(encoding="utf-8")
+
+
+# ---- Feedback / active-learning loop ----------------------------------------------
+
+
+@app.get("/feedback/corrections", response_model=list[CorrectionResponse])
+def list_corrections(
+    doc_type: str | None = None,
+    session: Session = Depends(get_session),
+) -> list[CorrectionResponse]:
+    corrections = CorrectionRepository(session).list(doc_type=doc_type)
+    return [CorrectionResponse.from_correction(c) for c in corrections]
+
+
+@app.post("/feedback/retrain", response_model=RetrainResponse)
+def retrain(
+    body: RetrainRequest,
+    feedback: FeedbackService = Depends(_feedback_service),
+) -> RetrainResponse:
+    """Build the dataset, shadow-evaluate a candidate, and register it (data-model §6)."""
+    try:
+        outcome = feedback.run_retraining(body.doc_type)
+    except FeedbackError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return RetrainResponse(
+        version=ModelVersionResponse.from_version(outcome.version),
+        n_examples=outcome.n_examples,
+        metrics=outcome.metrics,
+    )
+
+
+@app.get("/models", response_model=list[ModelVersionResponse])
+def list_models(
+    doc_type: str | None = None,
+    session: Session = Depends(get_session),
+) -> list[ModelVersionResponse]:
+    registry = ModelRegistry(session)
+    versions = registry.list(role=ModelRole.EXTRACTOR, doc_type=doc_type)
+    return [ModelVersionResponse.from_version(v) for v in versions]
+
+
+@app.post("/models/{version_id}/promote", response_model=ModelVersionResponse)
+def promote_model(
+    version_id: str,
+    body: PromoteRequest,
+    feedback: FeedbackService = Depends(_feedback_service),
+) -> ModelVersionResponse:
+    """Promote a shadow model to active, gated on no F1 regression vs the active model."""
+    try:
+        version = feedback.promote(version_id, promoted_by=body.promoted_by)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="model version not found") from None
+    except RegistryError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return ModelVersionResponse.from_version(version)

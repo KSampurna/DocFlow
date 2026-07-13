@@ -54,6 +54,17 @@ class TaskStatus(str, enum.Enum):
     RESOLVED = "resolved"
 
 
+class ModelRole(str, enum.Enum):
+    CLASSIFIER = "classifier"
+    EXTRACTOR = "extractor"
+
+
+class ModelStatus(str, enum.Enum):
+    SHADOW = "shadow"
+    ACTIVE = "active"
+    RETIRED = "retired"
+
+
 class Resolution(str, enum.Enum):
     CORRECTED = "corrected"
     APPROVED_AS_IS = "approved_as_is"
@@ -219,3 +230,32 @@ class Correction(Base):
 
     def __repr__(self) -> str:  # pragma: no cover - debug aid
         return f"<Correction {self.document_id}.{self.field_name} by {self.reviewer_id}>"
+
+
+class ModelVersion(Base):
+    """A registered model version (data-model.md §6).
+
+    Tracks classifier/extractor versions through the shadow → active → retired lifecycle.
+    A new version is registered as ``shadow``, evaluated, and only promoted to ``active``
+    if it doesn't regress the current active version (ADR-0005 retraining flow). Whatever
+    is behind the version — a few-shot bank, a fine-tuned model, an API model id — is
+    named in ``backing``; the registry only cares about versions and metrics.
+    """
+
+    __tablename__ = "model_versions"
+
+    model_version_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    role: Mapped[ModelRole] = mapped_column(Enum(ModelRole), index=True)
+    doc_type: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    backing: Mapped[str] = mapped_column(String(128))
+    status: Mapped[ModelStatus] = mapped_column(Enum(ModelStatus), default=ModelStatus.SHADOW, index=True)
+
+    eval_metrics: Mapped[dict] = mapped_column(JSON, default=dict)
+    trained_on_examples: Mapped[int] = mapped_column(Integer, default=0)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    promoted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    promoted_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+    def __repr__(self) -> str:  # pragma: no cover - debug aid
+        return f"<ModelVersion {self.model_version_id} {self.role.value} {self.status.value}>"

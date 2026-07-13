@@ -7,7 +7,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
-from app.models import Document, ExtractionRecord, HitlTask, ValidationResult
+from app.models import Correction, Document, ExtractionRecord, HitlTask, ModelVersion, ValidationResult
 
 
 class DocumentResponse(BaseModel):
@@ -168,3 +168,69 @@ class UploadResponse(BaseModel):
     extraction: ExtractionResponse | None = None
     validation: ValidationResponse | None = None
     task: TaskResponse | None = None
+
+
+class CorrectionResponse(BaseModel):
+    correction_id: str
+    document_id: str
+    field_name: str
+    original_value: Any
+    corrected_value: Any
+    original_confidence: float | None
+    reviewer_id: str
+    created_at: datetime
+
+    @classmethod
+    def from_correction(cls, c: Correction) -> "CorrectionResponse":
+        return cls(
+            correction_id=c.correction_id,
+            document_id=c.document_id,
+            field_name=c.field_name,
+            original_value=(c.original_value or {}).get("value"),
+            corrected_value=(c.corrected_value or {}).get("value"),
+            original_confidence=c.original_confidence,
+            reviewer_id=c.reviewer_id,
+            created_at=c.created_at,
+        )
+
+
+class ModelVersionResponse(BaseModel):
+    model_version_id: str
+    role: str
+    doc_type: str | None
+    backing: str
+    status: str
+    eval_metrics: dict[str, Any]
+    trained_on_examples: int
+    created_at: datetime
+    promoted_at: datetime | None
+    promoted_by: str | None
+
+    @classmethod
+    def from_version(cls, v: ModelVersion) -> "ModelVersionResponse":
+        return cls(
+            model_version_id=v.model_version_id,
+            role=v.role.value,
+            doc_type=v.doc_type,
+            backing=v.backing,
+            status=v.status.value,
+            eval_metrics=v.eval_metrics or {},
+            trained_on_examples=v.trained_on_examples,
+            created_at=v.created_at,
+            promoted_at=v.promoted_at,
+            promoted_by=v.promoted_by,
+        )
+
+
+class RetrainRequest(BaseModel):
+    doc_type: str
+
+
+class RetrainResponse(BaseModel):
+    version: ModelVersionResponse
+    n_examples: int
+    metrics: dict[str, Any]
+
+
+class PromoteRequest(BaseModel):
+    promoted_by: str
