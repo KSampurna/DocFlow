@@ -5,7 +5,16 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Correction, Document, ExtractionRecord, HitlTask, TaskStatus, ValidationResult
+from app.models import (
+    Correction,
+    Document,
+    ExtractionRecord,
+    HitlTask,
+    IntegrationRecord,
+    IntegrationStatus,
+    TaskStatus,
+    ValidationResult,
+)
 
 
 class DocumentRepository:
@@ -79,6 +88,29 @@ class HitlRepository:
             .order_by(HitlTask.created_at.desc())
         )
         return self._session.scalars(stmt).first()
+
+
+class IntegrationRepository:
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def upsert(self, record: IntegrationRecord) -> IntegrationRecord:
+        self._session.add(record)
+        self._session.flush()
+        return record
+
+    def get_for_document(self, document_id: str) -> IntegrationRecord | None:
+        stmt = select(IntegrationRecord).where(IntegrationRecord.document_id == document_id)
+        return self._session.scalars(stmt).first()
+
+    def list_dead_lettered(self, limit: int = 200) -> list[IntegrationRecord]:
+        stmt = (
+            select(IntegrationRecord)
+            .where(IntegrationRecord.dead_lettered == True)  # noqa: E712
+            .order_by(IntegrationRecord.updated_at.desc())
+            .limit(limit)
+        )
+        return list(self._session.scalars(stmt))
 
 
 class CorrectionRepository:

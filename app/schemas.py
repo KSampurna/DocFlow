@@ -7,7 +7,15 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
-from app.models import Correction, Document, ExtractionRecord, HitlTask, ModelVersion, ValidationResult
+from app.models import (
+    Correction,
+    Document,
+    ExtractionRecord,
+    HitlTask,
+    IntegrationRecord,
+    ModelVersion,
+    ValidationResult,
+)
 
 
 class DocumentResponse(BaseModel):
@@ -157,17 +165,45 @@ class ResolveRequest(BaseModel):
     corrections: dict[str, Any] = {}
 
 
+class IntegrationResponse(BaseModel):
+    """The outcome of writing a document to a downstream system."""
+
+    document_id: str
+    target: str
+    status: str
+    reference_id: str | None
+    attempts: int
+    dead_lettered: bool
+    error: str | None
+    created_at: datetime
+
+    @classmethod
+    def from_record(cls, r: IntegrationRecord) -> "IntegrationResponse":
+        return cls(
+            document_id=r.document_id,
+            target=r.target,
+            status=r.status.value,
+            reference_id=r.reference_id,
+            attempts=r.attempts,
+            dead_lettered=r.dead_lettered,
+            error=r.error,
+            created_at=r.created_at,
+        )
+
+
 class UploadResponse(BaseModel):
     """Returned by the upload endpoint. ``duplicate`` is true when the same bytes were
     already ingested for this tenant — the existing document is returned unchanged.
     ``extraction`` is present once a classified document has been extracted;
-    ``validation`` once it has been validated; ``task`` when it routed to review."""
+    ``validation`` once validated; ``task`` when it routed to review; ``integration``
+    when a straight-through document was written downstream."""
 
     document: DocumentResponse
     duplicate: bool = False
     extraction: ExtractionResponse | None = None
     validation: ValidationResponse | None = None
     task: TaskResponse | None = None
+    integration: IntegrationResponse | None = None
 
 
 class CorrectionResponse(BaseModel):

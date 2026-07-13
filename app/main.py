@@ -32,12 +32,14 @@ from app.erp import MockERPConnector, seed_erp
 from app.extraction import get_extractor
 from app.feedback import FeedbackError, FeedbackService, ModelRegistry, RegistryError
 from app.hitl import HitlConflictError, HitlService, ResolveInput
+from app.integration import IntegrationService
 from app.models import ModelRole, Resolution
 from app.schemas import (
     ClaimRequest,
     CorrectionResponse,
     DocumentResponse,
     ExtractionResponse,
+    IntegrationResponse,
     ModelVersionResponse,
     PromoteRequest,
     ResolveRequest,
@@ -58,6 +60,7 @@ from app.storage.repository import (
     DocumentRepository,
     ExtractionRepository,
     HitlRepository,
+    IntegrationRepository,
     ValidationRepository,
 )
 from app.validation import ValidationEngine
@@ -85,6 +88,14 @@ app = FastAPI(
 )
 
 
+def _integration_service(session: Session, settings: Settings) -> IntegrationService:
+    return IntegrationService(
+        settings=settings,
+        session=session,
+        connector=MockERPConnector(session, fail_times=settings.integration_fail_times),
+    )
+
+
 def _pipeline(
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
@@ -107,9 +118,11 @@ def _pipeline(
         extraction=extraction,
         validation=validation,
         hitl=HitlService(settings=settings, session=session),
+        integration=_integration_service(session, settings),
         extraction_repo=extraction_repo,
         validation_repo=validation_repo,
         hitl_repo=HitlRepository(session),
+        integration_repo=IntegrationRepository(session),
     )
 
 
@@ -163,6 +176,7 @@ async def upload_document(
         extraction=ExtractionResponse.from_record(result.extraction) if result.extraction else None,
         validation=ValidationResponse.from_result(result.validation) if result.validation else None,
         task=TaskResponse.from_task(result.task) if result.task else None,
+        integration=IntegrationResponse.from_record(result.integration) if result.integration else None,
     )
 
 
@@ -255,6 +269,8 @@ def claim_task(
 def resolve_task(
     task_id: str,
     body: ResolveRequest,
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
     hitl: HitlService = Depends(_hitl_service),
 ) -> TaskResponse:
     try:
@@ -270,6 +286,15 @@ def resolve_task(
         raise HTTPException(status_code=404, detail="task not found") from None
     except HitlConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    # An approved/corrected document is now written to the system of record. A rejected
+    # one is not. (In the target architecture this is the workflow resuming to the
+    # integration activity after review.)
+    if resolution in (Resolution.CORRECTED, Resolution.APPROVED_AS_IS):
+        document = DocumentRepository(session).get(task.document_id)
+        if document is not None:
+            _integration_service(session, settings).integrate(document)
+
     return TaskResponse.from_task(task)
 
 
@@ -332,3 +357,43 @@ def promote_model(
     except RegistryError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return ModelVersionResponse.from_version(version)
+
+
+# ---- Integration layer ------------------------------------------------------------
+
+
+@app.get("/documents/{document_id}/integration", response_model=IntegrationResponse)
+def get_integration(
+    document_id: str,
+    session: Session = Depends(get_session),
+) -> IntegrationResponse:
+    if DocumentRepository(session).get(document_id) is None:
+        raise HTTPException(status_code=404, detail="document not found")
+    record = IntegrationRepository(session).get_for_document(document_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="document not integrated")
+    return IntegrationResponse.from_record(record)
+
+
+@app.get("/integration/dead-letters", response_model=list[IntegrationResponse])
+def list_dead_letters(session: Session = Depends(get_session)) -> list[IntegrationResponse]:
+    records = IntegrationRepository(session).list_dead_lettered()
+    return [IntegrationResponse.from_record(r) for r in records]
+
+
+@app.post("/documents/{document_id}/integrate-retry", response_model=IntegrationResponse)
+def retry_integration(
+    document_id: str,
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+) -> IntegrationResponse:
+    """Re-attempt a dead-lettered (or not-yet-integrated) write — e.g. after the
+    downstream recovers."""
+    document = DocumentRepository(session).get(document_id)
+    if document is None:
+        raise HTTPException(status_code=404, detail="document not found")
+    try:
+        outcome = _integration_service(session, settings).integrate(document)
+    except Exception as exc:  # IntegrationError (nothing to integrate)
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return IntegrationResponse.from_record(outcome.record)

@@ -59,6 +59,15 @@ class Settings(BaseSettings):
     # no-regression gate; positive requires an improvement to promote).
     promotion_min_f1_delta: float = 0.0
 
+    # --- Integration -------------------------------------------------------------
+    # Write retries on transient downstream failure, then dead-letter.
+    integration_max_attempts: int = 3
+    # Exponential backoff base (seconds). 0 = no sleep (default; keeps the sync path
+    # non-blocking). Production sets a real value.
+    integration_backoff_seconds: float = 0.0
+    # Chaos knob: make the mock ERP fail this many writes before succeeding.
+    integration_fail_times: int = 0
+
 
 _settings: Settings | None = None
 

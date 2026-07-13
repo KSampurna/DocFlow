@@ -31,10 +31,15 @@ class DatasetBuilder:
         return len(list(self._session.scalars(stmt)))
 
     def build(self, doc_type: str) -> list[LabeledExample]:
-        """Labeled examples from approved documents of this doc type."""
+        """Labeled examples from accepted documents of this doc type.
+
+        ``approved`` (just reviewed) and ``integrated`` (reviewed then written downstream)
+        are both accepted terminal states holding verified field values. Excluding
+        un-reviewed straight-through documents from the training signal is a refinement
+        tied to blind-audit sampling (deferred)."""
         stmt = select(Document).where(
             Document.doc_type == doc_type,
-            Document.status == DocumentStatus.APPROVED,
+            Document.status.in_([DocumentStatus.APPROVED, DocumentStatus.INTEGRATED]),
         )
         examples: list[LabeledExample] = []
         for document in self._session.scalars(stmt):
