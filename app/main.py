@@ -34,6 +34,7 @@ from app.feedback import FeedbackError, FeedbackService, ModelRegistry, Registry
 from app.hitl import HitlConflictError, HitlService, ResolveInput
 from app.integration import IntegrationService
 from app.models import ModelRole, Resolution
+from app.observability import MetricsService
 from app.schemas import (
     ClaimRequest,
     CorrectionResponse,
@@ -397,3 +398,32 @@ def retry_integration(
     except Exception as exc:  # IntegrationError (nothing to integrate)
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return IntegrationResponse.from_record(outcome.record)
+
+
+# ---- Observability / admin dashboard ----------------------------------------------
+
+
+@app.get("/metrics/overview")
+def metrics_overview(session: Session = Depends(get_session)) -> dict:
+    return MetricsService(session).overview()
+
+
+@app.get("/metrics/throughput")
+def metrics_throughput(session: Session = Depends(get_session)) -> dict:
+    return MetricsService(session).throughput()
+
+
+@app.get("/metrics/accuracy")
+def metrics_accuracy(session: Session = Depends(get_session)) -> dict:
+    return MetricsService(session).accuracy()
+
+
+@app.get("/metrics/reviewers")
+def metrics_reviewers(session: Session = Depends(get_session)) -> dict:
+    return MetricsService(session).reviewer_productivity()
+
+
+@app.get("/dashboard", response_class=HTMLResponse)
+def dashboard_page() -> str:
+    """Admin analytics dashboard (vanilla JS over the /metrics endpoints)."""
+    return (Path(__file__).parent / "static" / "dashboard.html").read_text(encoding="utf-8")
