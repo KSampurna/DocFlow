@@ -49,9 +49,27 @@ Run everything: `python -m pytest` (**127 tests**, no external services required
   handwriting, and non-English docs (spec UAT cases) need the vision backend + real
   samples.
 
+## Producing real model numbers (Claude backend)
+
+The evaluation numbers above are the stub baseline. The Claude classifier/extractor are
+verified end-to-end with a mocked client (`tests/test_claude_backends.py` — prompt
+building, call wiring, response parsing, number coercion), so the only unknown is the
+live model's accuracy. To generate real numbers against the same golden ground truth:
+
+```bash
+export DOCFLOW_ANTHROPIC_API_KEY=sk-ant-...
+export DOCFLOW_CLASSIFIER_BACKEND=claude
+export DOCFLOW_EXTRACTOR_BACKEND=claude
+python -m tools.generate_eval_report        # regenerates evaluation-report.md with real F1
+```
+
+The report auto-detects the backend and drops the stub-baseline caveat. The regression
+gate thresholds would then be re-tuned to the NFR target (F1 ≥ 0.90) with headroom.
+
 ## Artifacts
 
 - [evaluation-report.md](evaluation-report.md) — generated model-evaluation metrics
 - [performance-report.md](performance-report.md) — measured throughput + latency
 - `tests/golden/` — golden dataset + evaluation runner
 - `tools/generate_eval_report.py`, `tools/loadtest.py` — reproducible generators
+- `tests/test_claude_backends.py` — Claude backends verified via a mocked client
