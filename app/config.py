@@ -52,6 +52,13 @@ class Settings(BaseSettings):
     hitl_sla_hours: float = 4.0
     hitl_lease_minutes: float = 15.0
 
+    # --- Feedback / active learning ----------------------------------------------
+    # Retraining is suggested once this many corrections accumulate for a doc type.
+    feedback_retrain_threshold: int = 5
+    # A candidate must not regress the active model's F1 by more than this (0 = strict
+    # no-regression gate; positive requires an improvement to promote).
+    promotion_min_f1_delta: float = 0.0
+
 
 _settings: Settings | None = None
 
