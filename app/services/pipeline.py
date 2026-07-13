@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from app.audit import AuditLogger
 from app.hitl.service import HitlService
 from app.integration.service import IntegrationService
 from app.models import (
@@ -51,6 +52,7 @@ class ProcessingPipeline:
         validation: ValidationService,
         hitl: HitlService,
         integration: IntegrationService,
+        audit: AuditLogger,
         extraction_repo: ExtractionRepository,
         validation_repo: ValidationRepository,
         hitl_repo: HitlRepository,
@@ -61,6 +63,7 @@ class ProcessingPipeline:
         self._validation = validation
         self._hitl = hitl
         self._integration = integration
+        self._audit = audit
         self._extraction_repo = extraction_repo
         self._validation_repo = validation_repo
         self._hitl_repo = hitl_repo
@@ -90,22 +93,49 @@ class ProcessingPipeline:
                 integration=self._integration_repo.get_for_document(document.document_id),
             )
 
+        self._audit.log(
+            event_type="document.received",
+            document_id=document.document_id,
+            payload={"channel": document.channel.value, "content_hash": document.content_hash},
+        )
+
         # Unclassified documents skip extraction/validation and go straight to review.
         if document.status == DocumentStatus.UNCLASSIFIED:
             task = self._hitl.create_unclassified(document)
+            self._audit.log(event_type="document.unclassified", document_id=document.document_id)
             return PipelineResult(document=document, duplicate=False, extraction=None, validation=None, task=task)
 
         extraction = self._extraction.extract_and_store(document, content)
+        self._audit.log(
+            event_type="document.classified",
+            document_id=document.document_id,
+            payload={"doc_type": document.doc_type, "confidence": document.doc_type_confidence},
+        )
         validation = None
         task = None
         integration = None
         if extraction is not None:
             validation = self._validation.validate_and_store(document, extraction)
+            self._audit.log(
+                event_type="document.validated",
+                document_id=document.document_id,
+                payload={"verdict": validation.overall_verdict.value, "routing_reason": validation.routing_reason},
+            )
             if validation.overall_verdict == Verdict.NEEDS_REVIEW:
                 task = self._hitl.create_from_validation(document, extraction, validation)
+                self._audit.log(
+                    event_type="document.routed_to_review",
+                    document_id=document.document_id,
+                    payload={"queue_reason": task.queue_reason.value},
+                )
             else:
                 # Straight-through: write to the system of record now.
                 integration = self._integration.integrate(document).record
+                self._audit.log(
+                    event_type="document.integrated",
+                    document_id=document.document_id,
+                    payload={"status": integration.status.value, "reference_id": integration.reference_id},
+                )
 
         return PipelineResult(
             document=document,

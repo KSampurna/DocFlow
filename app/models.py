@@ -295,3 +295,29 @@ class IntegrationRecord(Base):
 
     def __repr__(self) -> str:  # pragma: no cover - debug aid
         return f"<IntegrationRecord {self.document_id} {self.status.value}>"
+
+
+class AuditEvent(Base):
+    """Append-only, hash-chained audit event (data-model.md §9, ADR-0008).
+
+    Each event's ``event_hash`` chains to the previous event's, and covers *all*
+    immutable fields — so altering any past event (who/what/when/payload) or the chain
+    linkage is detectable by recomputing. Tamper-evident, not tamper-proof (a full
+    ledger/WORM store is the documented upgrade).
+    """
+
+    __tablename__ = "audit_events"
+
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    event_id: Mapped[str] = mapped_column(String(36), unique=True)
+    document_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    event_type: Mapped[str] = mapped_column(String(64), index=True)
+    actor: Mapped[str] = mapped_column(String(64))
+    payload: Mapped[dict] = mapped_column(JSON, default=dict)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+    prev_event_hash: Mapped[str] = mapped_column(String(64))
+    event_hash: Mapped[str] = mapped_column(String(64), unique=True)
+
+    def __repr__(self) -> str:  # pragma: no cover - debug aid
+        return f"<AuditEvent {self.seq} {self.event_type}>"

@@ -22,8 +22,10 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import HTMLResponse
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.audit import AuditLogger
 from app.classifiers import get_classifier
 from app.config import Settings, get_settings
 from app.db import create_all, get_session
@@ -120,6 +122,7 @@ def _pipeline(
         validation=validation,
         hitl=HitlService(settings=settings, session=session),
         integration=_integration_service(session, settings),
+        audit=AuditLogger(session),
         extraction_repo=extraction_repo,
         validation_repo=validation_repo,
         hitl_repo=HitlRepository(session),
@@ -288,13 +291,27 @@ def resolve_task(
     except HitlConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
+    audit = AuditLogger(session)
+    audit.log(
+        event_type="hitl.resolved",
+        actor=body.reviewer_id,
+        document_id=task.document_id,
+        payload={"resolution": resolution.value, "task_id": task.task_id},
+    )
+
     # An approved/corrected document is now written to the system of record. A rejected
     # one is not. (In the target architecture this is the workflow resuming to the
     # integration activity after review.)
     if resolution in (Resolution.CORRECTED, Resolution.APPROVED_AS_IS):
         document = DocumentRepository(session).get(task.document_id)
         if document is not None:
-            _integration_service(session, settings).integrate(document)
+            outcome = _integration_service(session, settings).integrate(document)
+            audit.log(
+                event_type="document.integrated",
+                actor=body.reviewer_id,
+                document_id=task.document_id,
+                payload={"status": outcome.record.status.value, "reference_id": outcome.record.reference_id},
+            )
 
     return TaskResponse.from_task(task)
 
@@ -427,3 +444,35 @@ def metrics_reviewers(session: Session = Depends(get_session)) -> dict:
 def dashboard_page() -> str:
     """Admin analytics dashboard (vanilla JS over the /metrics endpoints)."""
     return (Path(__file__).parent / "static" / "dashboard.html").read_text(encoding="utf-8")
+
+
+# ---- Audit log --------------------------------------------------------------------
+
+
+@app.get("/audit")
+def list_audit(document_id: str | None = None, session: Session = Depends(get_session)) -> list[dict]:
+    from app.models import AuditEvent
+
+    stmt = select(AuditEvent).order_by(AuditEvent.seq.asc())
+    if document_id is not None:
+        stmt = stmt.where(AuditEvent.document_id == document_id)
+    return [
+        {
+            "seq": e.seq,
+            "event_id": e.event_id,
+            "document_id": e.document_id,
+            "event_type": e.event_type,
+            "actor": e.actor,
+            "payload": e.payload,
+            "occurred_at": e.occurred_at.isoformat(),
+            "event_hash": e.event_hash,
+        }
+        for e in session.scalars(stmt)
+    ]
+
+
+@app.get("/audit/verify")
+def verify_audit(session: Session = Depends(get_session)) -> dict:
+    """Recompute the hash chain and report whether it's intact (tamper-evidence check)."""
+    status = AuditLogger(session).verify_chain()
+    return {"ok": status.ok, "length": status.length, "broken_at_seq": status.broken_at_seq, "reason": status.reason}
