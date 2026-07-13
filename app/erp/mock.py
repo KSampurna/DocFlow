@@ -11,11 +11,14 @@ DocFlow's canonical schema to the vendor's object model.
 
 from __future__ import annotations
 
+import uuid
+
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.erp.connector import XrefResult
-from app.erp.models import ErpInvoice, ErpPurchaseOrder, ErpVendor
+from app.erp.models import ErpInvoice, ErpPosting, ErpPurchaseOrder, ErpVendor
+from app.integration.connector import TransientConnectorError, WriteResult
 
 _SYSTEM = "MockERP"
 
@@ -25,8 +28,11 @@ def _norm(name: str | None) -> str:
 
 
 class MockERPConnector:
-    def __init__(self, session: Session) -> None:
+    def __init__(self, session: Session, *, fail_times: int = 0) -> None:
         self._session = session
+        # For chaos/resilience testing: raise a transient error this many times before
+        # the write succeeds (simulates a flaky/recovering downstream).
+        self._fail_remaining = fail_times
 
     def match_vendor(self, vendor_name: str | None) -> XrefResult:
         matched_id = None
@@ -55,3 +61,50 @@ class MockERPConnector:
             existing_id = row.invoice_id if row else None
         # matched == "a duplicate exists"
         return XrefResult("duplicate_invoice", _SYSTEM, matched=existing_id is not None, reference_id=existing_id)
+
+    # -- write side (Milestone 6) -----------------------------------------------
+
+    def post(self, *, target: str, idempotency_key: str, key_fields: dict, payload: dict) -> WriteResult:
+        # Simulated transient failure for resilience testing.
+        if self._fail_remaining > 0:
+            self._fail_remaining -= 1
+            raise TransientConnectorError(f"{_SYSTEM} temporarily unavailable")
+
+        # Idempotent replay: a repeat write with the same key returns the prior result.
+        existing = self._session.scalars(
+            select(ErpPosting).where(ErpPosting.idempotency_key == idempotency_key)
+        ).first()
+        if existing is not None:
+            return WriteResult(reference_id=existing.reference_id, target=target, idempotent_replay=True)
+
+        reference_id = f"ERP-{uuid.uuid4().hex[:10].upper()}"
+        self._session.add(
+            ErpPosting(
+                posting_id=str(uuid.uuid4()),
+                idempotency_key=idempotency_key,
+                target=target,
+                reference_id=reference_id,
+                payload=payload,
+            )
+        )
+
+        # Writing an invoice records it in the ERP's invoice table, which is what closes
+        # the duplicate-detection loop: a later submission of the same vendor+number will
+        # now be caught by check_duplicate_invoice.
+        if target == "invoice":
+            vendor = key_fields.get("vendor_name")
+            number = key_fields.get("invoice_number")
+            if vendor and number:
+                already = self._session.scalars(
+                    select(ErpInvoice).where(
+                        func.lower(ErpInvoice.vendor_name) == _norm(vendor),
+                        ErpInvoice.invoice_number == number,
+                    )
+                ).first()
+                if already is None:
+                    self._session.add(
+                        ErpInvoice(invoice_id=str(uuid.uuid4()), vendor_name=vendor, invoice_number=number)
+                    )
+
+        self._session.flush()
+        return WriteResult(reference_id=reference_id, target=target, idempotent_replay=False)

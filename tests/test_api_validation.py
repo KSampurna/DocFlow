@@ -21,7 +21,8 @@ def test_clean_invoice_validates_and_passes(client, sample_docs):
         files={"file": ("invoice.txt", sample_docs["invoice"], "text/plain")},
     ).json()
 
-    assert body["document"]["status"] == "validated"
+    # A clean invoice passes validation and is written straight through (M6).
+    assert body["document"]["status"] == "integrated"
     v = body["validation"]
     assert v["verdict"] == "pass"
     assert v["routing_reason"] is None

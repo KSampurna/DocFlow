@@ -23,8 +23,8 @@ def test_upload_classifies_and_persists(client, sample_docs):
     doc = body["document"]
     assert doc["doc_type"] == "invoice"
     # The upload endpoint runs the full pipeline (ingest -> classify -> extract ->
-    # validate); a clean invoice passes validation and lands in the "validated" state.
-    assert doc["status"] == "validated"
+    # validate -> integrate); a clean invoice passes and lands in the "integrated" state.
+    assert doc["status"] == "integrated"
 
     # Round-trip: GET the document back.
     got = client.get(f"/documents/{doc['document_id']}")

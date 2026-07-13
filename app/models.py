@@ -30,6 +30,13 @@ class DocumentStatus(str, enum.Enum):
     PENDING_REVIEW = "pending_review"
     APPROVED = "approved"
     REJECTED = "rejected"
+    INTEGRATED = "integrated"
+    INTEGRATION_FAILED = "integration_failed"
+    FAILED = "failed"
+
+
+class IntegrationStatus(str, enum.Enum):
+    INTEGRATED = "integrated"
     FAILED = "failed"
 
 
@@ -259,3 +266,32 @@ class ModelVersion(Base):
 
     def __repr__(self) -> str:  # pragma: no cover - debug aid
         return f"<ModelVersion {self.model_version_id} {self.role.value} {self.status.value}>"
+
+
+class IntegrationRecord(Base):
+    """DocFlow-side record of writing a document to a downstream system.
+
+    One per document. On a transient-failure exhaustion the record is marked
+    ``dead_lettered`` with the last error, and can be retried once the downstream
+    recovers. The idempotency key (document_id + target) means a retried write returns
+    the existing reference rather than double-posting (ADR-0009 / architecture).
+    """
+
+    __tablename__ = "integration_records"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    document_id: Mapped[str] = mapped_column(String(36), ForeignKey("documents.document_id"), unique=True, index=True)
+    target: Mapped[str] = mapped_column(String(64))
+    idempotency_key: Mapped[str] = mapped_column(String(128), index=True)
+
+    status: Mapped[IntegrationStatus] = mapped_column(Enum(IntegrationStatus), index=True)
+    reference_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    dead_lettered: Mapped[bool] = mapped_column(Boolean, default=False)
+    error: Mapped[str | None] = mapped_column(String(512), nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
+
+    def __repr__(self) -> str:  # pragma: no cover - debug aid
+        return f"<IntegrationRecord {self.document_id} {self.status.value}>"

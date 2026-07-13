@@ -30,7 +30,7 @@ def test_clean_document_creates_no_task(client, sample_docs):
     body = client.post(
         "/documents", files={"file": ("ok.txt", sample_docs["invoice"], "text/plain")}
     ).json()
-    assert body["document"]["status"] == "validated"
+    assert body["document"]["status"] == "integrated"  # STP: validated then written downstream
     assert body["task"] is None
 
 
@@ -65,8 +65,8 @@ def test_full_review_flow_correct_and_approve(client):
     assert resolved.status_code == 200
     assert resolved.json()["resolution"] == "corrected"
 
-    # Document is now approved; the extraction reflects the reviewer's correction.
-    assert client.get(f"/documents/{doc_id}").json()["status"] == "approved"
+    # Document is approved and written downstream (M6); extraction reflects the correction.
+    assert client.get(f"/documents/{doc_id}").json()["status"] == "integrated"
     ext = client.get(f"/documents/{doc_id}/extraction").json()
     assert ext["fields"]["vendor_name"]["value"] == "Acme Supply Co"
     assert ext["fields"]["vendor_name"]["provenance"]["source"] == "reviewer"
